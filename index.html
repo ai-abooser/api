@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Atmosferyczny — Open-Meteo API</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-alt: #263449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger-bg: #450a0a;
+      --danger-border: #ef4444;
+      --danger-text: #fecaca;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    header {
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+
+    header h1 {
+      margin: 0 0 6px;
+      font-size: 1.75rem;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      align-items: end;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    input, select, button {
+      font: inherit;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    input:focus, select:focus {
+      outline: 2px solid var(--accent);
+      border-color: transparent;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #082f49;
+      border-color: transparent;
+    }
+
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    button.secondary {
+      background: var(--panel-alt);
+    }
+
+    button.secondary:hover:not(:disabled) { background: #334155; }
+
+    button.danger {
+      background: transparent;
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    button.danger:hover:not(:disabled) { background: var(--danger-bg); }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    .error-banner {
+      display: none;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .error-banner.visible { display: flex; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .stat-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .stat-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .stat-value {
+      font-size: 1.4rem;
+      font-weight: 700;
+      margin-top: 4px;
+      color: var(--accent);
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 360px;
+      width: 100%;
+    }
+
+    .table-wrapper {
+      overflow-x: auto;
+      max-height: 440px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--panel-alt);
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody tr:hover { background: rgba(56, 189, 248, 0.07); }
+
+    .active-col {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .empty-msg {
+      text-align: center;
+      padding: 28px;
+      color: var(--muted);
+    }
+
+    footer {
+      margin-top: 24px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Monitor danych meteorologicznych (Open-Meteo API)</h1>
+      <p>Dane pobierane bezpośrednio z publicznego API w czasie rzeczywistym, bez użycia kluczy dostępu.</p>
+    </header>
+
+    <section class="panel" aria-label="Filtry i wyszukiwanie">
+      <div class="controls-grid">
+        <div class="field">
+          <label for="cityPreset">Szybki wybór miasta</label>
+          <select id="cityPreset">
+            <option value="51.1079,17.0385,Wrocław">Wrocław</option>
+            <option value="52.2297,21.0122,Warszawa">Warszawa</option>
+            <option value="54.3520,18.6466,Gdańsk">Gdańsk</option>
+            <option value="49.2992,19.9496,Zakopane">Zakopane</option>
+            <option value="64.1466,-21.9426,Reykjavík">Reykjavík</option>
+            <option value="35.6762,139.6503,Tokio">Tokio</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="citySearch">Lub wyszukaj dowolne miasto</label>
+          <input id="citySearch" type="text" placeholder="np. Kraków, Berlin, Osaka" />
+        </div>
+
+        <div class="field">
+          <label for="daysSelect">Zakres prognozy (API)</label>
+          <select id="daysSelect">
+            <option value="1">1 dzień (24 h)</option>
+            <option value="3" selected>3 dni (72 h)</option>
+            <option value="7">7 dni (168 h)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="metricSelect">Parametr na wykresie</label>
+          <select id="metricSelect">
+            <option value="temperature_2m">Temperatura (°C)</option>
+            <option value="pressure_msl">Ciśnienie n.p.m. (hPa)</option>
+            <option value="wind_speed_10m">Prędkość wiatru (km/h)</option>
+            <option value="relative_humidity_2m">Wilgotność względna (%)</option>
+            <option value="precipitation">Opady (mm)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="timeFilter">Filtr pory dnia</label>
+          <select id="timeFilter">
+            <option value="all">Cała doba (00:00–23:00)</option>
+            <option value="day">Dzień (06:00–18:00)</option>
+            <option value="night">Noc (19:00–05:00)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="minValueFilter">Min. wartość parametru</label>
+          <input id="minValueFilter" type="number" step="any" placeholder="brak limitu" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="searchBtn" class="primary" type="button">Szukaj miasta / Odśwież</button>
+        <button id="resetFiltersBtn" class="secondary" type="button">Wyczyść filtry lokalne</button>
+        <button id="simulateErrorBtn" class="danger" type="button">Symuluj błąd API</button>
+      </div>
+    </section>
+
+    <div id="errorBanner" class="error-banner" role="alert">
+      <span id="errorText"></span>
+      <button id="retryBtn" class="secondary" type="button">Spróbuj ponownie</button>
+    </div>
+
+    <div class="status-bar">
+      <span id="locationInfo">Lokalizacja: ładowanie...</span>
+      <span id="statusInfo">Status: inicjalizacja</span>
+    </div>
+
+    <section class="stats-grid" aria-label="Podsumowanie statystyczne">
+      <div class="stat-card">
+        <div class="stat-label">Minimum</div>
+        <div id="statMin" class="stat-value">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Maksimum</div>
+        <div id="statMax" class="stat-value">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Średnia</div>
+        <div id="statAvg" class="stat-value">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Wyświetlane rekordy</div>
+        <div id="statCount" class="stat-value">—</div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Wykres danych">
+      <div class="chart-wrapper">
+        <canvas id="weatherChart"></canvas>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Tabela pomiarów">
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Data i godzina</th>
+              <th data-col="temperature_2m">Temperatura (°C)</th>
+              <th data-col="pressure_msl">Ciśnienie (hPa)</th>
+              <th data-col="wind_speed_10m">Wiatr (km/h)</th>
+              <th data-col="relative_humidity_2m">Wilgotność (%)</th>
+              <th data-col="precipitation">Opady (mm)</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="6" class="empty-msg">Ładowanie danych...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      Źródło danych: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo API</a> (CC BY 4.0)
+    </footer>
+  </div>
+
+  <script>
+    const METRIC_META = {
+      temperature_2m: { label: "Temperatura", unit: "°C", color: "#38bdf8", type: "line" },
+      pressure_msl: { label: "Ciśnienie n.p.m.", unit: "hPa", color: "#a78bfa", type: "line" },
+      wind_speed_10m: { label: "Prędkość wiatru", unit: "km/h", color: "#34d399", type: "line" },
+      relative_humidity_2m: { label: "Wilgotność względna", unit: "%", color: "#fbbf24", type: "line" },
+      precipitation: { label: "Opady", unit: "mm", color: "#60a5fa", type: "bar" }
+    };
+
+    const state = {
+      location: { lat: 51.1079, lon: 17.0385, name: "Wrocław" },
+      records: [],
+      timezone: "",
+      chart: null,
+      activeController: null
+    };
+
+    const els = {
+      cityPreset: document.getElementById("cityPreset"),
+      citySearch: document.getElementById("citySearch"),
+      daysSelect: document.getElementById("daysSelect"),
+      metricSelect: document.getElementById("metricSelect"),
+      timeFilter: document.getElementById("timeFilter"),
+      minValueFilter: document.getElementById("minValueFilter"),
+      searchBtn: document.getElementById("searchBtn"),
+      resetFiltersBtn: document.getElementById("resetFiltersBtn"),
+      simulateErrorBtn: document.getElementById("simulateErrorBtn"),
+      retryBtn: document.getElementById("retryBtn"),
+      errorBanner: document.getElementById("errorBanner"),
+      errorText: document.getElementById("errorText"),
+      locationInfo: document.getElementById("locationInfo"),
+      statusInfo: document.getElementById("statusInfo"),
+      statMin: document.getElementById("statMin"),
+      statMax: document.getElementById("statMax"),
+      statAvg: document.getElementById("statAvg"),
+      statCount: document.getElementById("statCount"),
+      tableBody: document.getElementById("tableBody"),
+      chartCanvas: document.getElementById("weatherChart")
+    };
+
+    function setLoading(isLoading, message) {
+      els.searchBtn.disabled = isLoading;
+      els.simulateErrorBtn.disabled = isLoading;
+      els.daysSelect.disabled = isLoading;
+      els.cityPreset.disabled = isLoading;
+      els.statusInfo.textContent = message;
+    }
+
+    function showError(message) {
+      els.errorText.textContent = message;
+      els.errorBanner.classList.add("visible");
+    }
+
+    function hideError() {
+      els.errorBanner.classList.remove("visible");
+      els.errorText.textContent = "";
+    }
+
+    async function fetchJsonWithTimeout(url, signal, timeoutMs = 10000) {
+      const timeoutController = new AbortController();
+      const timeoutId = setTimeout(() => timeoutController.abort(), timeoutMs);
+
+      const onExternalAbort = () => timeoutController.abort();
+      signal.addEventListener("abort", onExternalAbort, { once: true });
+
+      try {
+        const response = await fetch(url, { signal: timeoutController.signal });
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch {
+          payload = null;
+        }
+
+        if (!response.ok) {
+          const apiReason = payload && payload.reason ? ` (${payload.reason})` : "";
+          throw new Error(`Błąd HTTP ${response.status}${apiReason}`);
+        }
+        if (!payload || typeof payload !== "object") {
+          throw new Error("Serwer zwrócił nieprawidłową strukturę JSON.");
+        }
+        return payload;
+      } catch (err) {
+        if (err.name === "AbortError") {
+          if (signal.aborted) {
+            throw err;
+          }
+          throw new Error("Przekroczono limit czasu oczekiwania na odpowiedź API (10 s).");
+        }
+        if (err instanceof TypeError) {
+          throw new Error("Błąd sieciowy lub brak połączenia z internetem.");
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+        signal.removeEventListener("abort", onExternalAbort);
+      }
+    }
+
+    async function resolveCityName(query, signal) {
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=pl&format=json`;
+      const data = await fetchJsonWithTimeout(url, signal);
+
+      if (!Array.isArray(data.results) || data.results.length === 0) {
+        throw new Error(`Nie znaleziono lokalizacji o nazwie „${query}”.`);
+      }
+
+      const top = data.results[0];
+      const label = [top.name, top.admin1, top.country].filter(Boolean).join(", ");
+      return { lat: top.latitude, lon: top.longitude, name: label };
+    }
+
+    async function loadWeather({ forceBadRequest = false } = {}) {
+      if (state.activeController) {
+        state.activeController.abort();
+      }
+      const controller = new AbortController();
+      state.activeController = controller;
+
+      hideError();
+      setLoading(true, "Status: pobieranie danych z Open-Meteo...");
+
+      try {
+        const query = els.citySearch.value.trim();
+        if (query && !forceBadRequest) {
+          state.location = await resolveCityName(query, controller.signal);
+        }
+
+        const days = els.daysSelect.value;
+        const lat = forceBadRequest ? 999 : state.location.lat;
+        const lon = state.location.lon;
+
+        const params = new URLSearchParams({
+          latitude: String(lat),
+          longitude: String(lon),
+          hourly: "temperature_2m,pressure_msl,wind_speed_10m,relative_humidity_2m,precipitation",
+          forecast_days: days,
+          timezone: "auto"
+        });
+
+        const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+        const data = await fetchJsonWithTimeout(url, controller.signal);
+
+        if (!data.hourly || !Array.isArray(data.hourly.time)) {
+          throw new Error("Brak oczekiwanej sekcji 'hourly' w odpowiedzi API.");
+        }
+
+        const h = data.hourly;
+        state.records = h.time.map((isoTime, idx) => {
+          const [datePart, timePart] = isoTime.split("T");
+          const hour = Number.parseInt(timePart.split(":")[0], 10);
+          return {
+            isoTime,
+            displayTime: `${datePart} ${timePart}`,
+            hour,
+            temperature_2m: h.temperature_2m?.[idx] ?? null,
+            pressure_msl: h.pressure_msl?.[idx] ?? null,
+            wind_speed_10m: h.wind_speed_10m?.[idx] ?? null,
+            relative_humidity_2m: h.relative_humidity_2m?.[idx] ?? null,
+            precipitation: h.precipitation?.[idx] ?? null
+          };
+        });
+
+        state.timezone = data.timezone || "auto";
+        els.locationInfo.textContent =
+          `Lokalizacja: ${state.location.name} (${state.location.lat.toFixed(2)}, ${state.location.lon.toFixed(2)}) • Strefa: ${state.timezone}`;
+
+        const now = new Date().toLocaleTimeString("pl-PL");
+        setLoading(false, `Status: zaktualizowano o ${now}`);
+        renderAll();
+      } catch (err) {
+        if (err.name === "AbortError" && controller.signal.aborted) {
+          return;
+        }
+        showError(`Nie udało się pobrać danych: ${err.message}`);
+        setLoading(false, "Status: błąd pobierania");
+      }
+    }
+
+    function getFilteredRecords() {
+      const metric = els.metricSelect.value;
+      const timeMode = els.timeFilter.value;
+      const rawMin = els.minValueFilter.value.trim();
+      const minThreshold = rawMin === "" ? null : Number(rawMin);
+
+      return state.records.filter((rec) => {
+        if (timeMode === "day" && (rec.hour < 6 || rec.hour > 18)) return false;
+        if (timeMode === "night" && (rec.hour >= 6 && rec.hour <= 18)) return false;
+
+        if (minThreshold !== null && !Number.isNaN(minThreshold)) {
+          const val = rec[metric];
+          if (val === null || val < minThreshold) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderStats(rows, metricKey) {
+      const meta = METRIC_META[metricKey];
+      const values = rows.map((r) => r[metricKey]).filter((v) => typeof v === "number");
+
+      els.statCount.textContent = `${rows.length} / ${state.records.length}`;
+      if (values.length === 0) {
+        els.statMin.textContent = "—";
+        els.statMax.textContent = "—";
+        els.statAvg.textContent = "—";
+        return;
+      }
+
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const avg = values.reduce((acc, v) => acc + v, 0) / values.length;
+
+      els.statMin.textContent = `${min.toFixed(1)} ${meta.unit}`;
+      els.statMax.textContent = `${max.toFixed(1)} ${meta.unit}`;
+      els.statAvg.textContent = `${avg.toFixed(1)} ${meta.unit}`;
+    }
+
+    function renderChart(rows, metricKey) {
+      const meta = METRIC_META[metricKey];
+      const labels = rows.map((r) => r.displayTime.slice(5));
+      const values = rows.map((r) => r[metricKey]);
+
+      if (state.chart) {
+        state.chart.destroy();
+      }
+
+      state.chart = new Chart(els.chartCanvas, {
+        type: meta.type,
+        data: {
+          labels,
+          datasets: [{
+            label: `${meta.label} (${meta.unit})`,
+            data: values,
+            borderColor: meta.color,
+            backgroundColor: meta.type === "bar" ? "rgba(96, 165, 250, 0.55)" : "rgba(56, 189, 248, 0.14)",
+            borderWidth: 2,
+            pointRadius: rows.length > 80 ? 1 : 3,
+            tension: 0.25,
+            fill: meta.type === "line"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#f1f5f9" } }
+          },
+          scales: {
+            x: {
+              ticks: { color: "#94a3b8", maxTicksLimit: 12 },
+              grid: { color: "rgba(148, 163, 184, 0.12)" }
+            },
+            y: {
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(148, 163, 184, 0.12)" }
+            }
+          }
+        }
+      });
+    }
+
+    function renderTable(rows, metricKey) {
+      document.querySelectorAll("thead th[data-col]").forEach((th) => {
+        th.classList.toggle("active-col", th.dataset.col === metricKey);
+      });
+
+      els.tableBody.replaceChildren();
+
+      if (rows.length === 0) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.className = "empty-msg";
+        td.textContent = "Brak rekordów spełniających wybrane kryteria filtrowania.";
+        tr.appendChild(td);
+        els.tableBody.appendChild(tr);
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      const cols = ["temperature_2m", "pressure_msl", "wind_speed_10m", "relative_humidity_2m", "precipitation"];
+
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+
+        const tdTime = document.createElement("td");
+        tdTime.textContent = row.displayTime;
+        tr.appendChild(tdTime);
+
+        for (const col of cols) {
+          const td = document.createElement("td");
+          const val = row[col];
+          td.textContent = typeof val === "number" ? val.toFixed(1) : "—";
+          if (col === metricKey) td.classList.add("active-col");
+          tr.appendChild(td);
+        }
+        fragment.appendChild(tr);
+      }
+
+      els.tableBody.appendChild(fragment);
+    }
+
+    function renderAll() {
+      const metricKey = els.metricSelect.value;
+      const filtered = getFilteredRecords();
+      renderStats(filtered, metricKey);
+      renderChart(filtered, metricKey);
+      renderTable(filtered, metricKey);
+    }
+
+    els.cityPreset.addEventListener("change", () => {
+      const [lat, lon, name] = els.cityPreset.value.split(",");
+      state.location = { lat: Number(lat), lon: Number(lon), name };
+      els.citySearch.value = "";
+      loadWeather();
+    });
+
+    els.daysSelect.addEventListener("change", () => loadWeather());
+    els.searchBtn.addEventListener("click", () => loadWeather());
+    els.retryBtn.addEventListener("click", () => loadWeather());
+    els.simulateErrorBtn.addEventListener("click", () => loadWeather({ forceBadRequest: true }));
+
+    els.citySearch.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadWeather();
+    });
+
+    els.metricSelect.addEventListener("change", renderAll);
+    els.timeFilter.addEventListener("change", renderAll);
+    els.minValueFilter.addEventListener("input", renderAll);
+
+    els.resetFiltersBtn.addEventListener("click", () => {
+      els.timeFilter.value = "all";
+      els.minValueFilter.value = "";
+      renderAll();
+    });
+
+    loadWeather();
+  </script>
+</body>
+</html>
